@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Minimal Whiteboard</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #121212;
+      font-family: sans-serif;
+    }
+    #image-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .pasted-box {
+      position: absolute;
+      user-select: none;
+      touch-action: none;
+      pointer-events: none;
+    }
+    .pasted-box img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      user-select: none;
+    }
+    .text-box {
+      position: absolute;
+      min-width: 80px;
+      padding: 4px 6px;
+      background: transparent;
+      border: 1px solid transparent;
+      font-family: sans-serif;
+      font-size: 24px;
+      line-height: 1.3;
+      outline: none;
+      resize: none;
+      overflow: hidden;
+      white-space: pre;
+      pointer-events: none;
+    }
+    body.text-mode .text-box {
+      pointer-events: auto;
+      border: 1px dashed #555;
+      cursor: text;
+    }
+    body.text-mode canvas {
+      cursor: text;
+    }
+    .resize-handle {
+      display: none;
+      position: absolute;
+      right: -8px;
+      bottom: -8px;
+      width: 16px;
+      height: 16px;
+      background: #4da6ff;
+      border: 2px solid #121212;
+      border-radius: 50%;
+      cursor: nwse-resize;
+      touch-action: none;
+    }
+    body.move-mode #image-layer {
+      z-index: 5;
+      pointer-events: auto;
+    }
+    body.move-mode .pasted-box,
+    body.move-mode .text-box {
+      pointer-events: auto;
+      outline: 2px dashed #4da6ff;
+      cursor: grab;
+    }
+    body.move-mode .pasted-box:active,
+    body.move-mode .text-box:active {
+      cursor: grabbing;
+    }
+    body.move-mode .resize-handle {
+      display: block;
+      pointer-events: auto;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+      user-select: none;
+    }
+    .toolbar {
+      position: fixed;
+      top: 15px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e1e1e;
+      padding: 8px 16px;
+      border-radius: 30px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      border: 1px solid #333;
+      z-index: 10;
+    }
+    button {
+      background: none;
+      border: none;
+      color: #fff;
+      cursor: pointer;
+      font-size: 14px;
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+    button:hover {
+      background: #333;
+    }
+    button.active {
+      background: #4da6ff;
+      color: #121212;
+      font-weight: 600;
+    }
+    .color-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      padding: 0;
+    }
+  </style>
+</head>
+<body>
+
+<div class="toolbar">
+  <button class="color-btn" style="background: #ffffff;" onclick="setColor('#ffffff')"></button>
+  <button class="color-btn" style="background: #4da6ff;" onclick="setColor('#4da6ff')"></button>
+  <button class="color-btn" style="background: #ff5c5c;" onclick="setColor('#ff5c5c')"></button>
+  <button class="color-btn" style="background: #ffd11a;" onclick="setColor('#ffd11a')"></button>
+  <button onclick="setEraser()">Eraser</button>
+  <button id="text-btn" onclick="toggleText()">Text</button>
+  <button id="move-btn" onclick="toggleMove()">Move</button>
+  <button onclick="clearBoard()">Clear</button>
+</div>
+
+<div id="image-layer"></div>
+<canvas id="board"></canvas>
+
+<script>
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const imageLayer = document.getElementById('image-layer');
+  const moveBtn = document.getElementById('move-btn');
+  const textBtn = document.getElementById('text-btn');
+
+  let drawing = false;
+  let activePointerId = null;
+  let lastX = 0;
+  let lastY = 0;
+  let currentColor = '#ffffff';
+  let isEraser = false;
+  let moveMode = false;
+  let textMode = false;
+  let activeDrag = null;
+
+  function applyBrush() {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (isEraser) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = 25;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = 3;
+    }
+  }
+
+  function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    applyBrush();
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  function setMoveMode(on) {
+    moveMode = on;
+    if (on) setTextMode(false);
+    document.body.classList.toggle('move-mode', moveMode);
+    moveBtn.classList.toggle('active', moveMode);
+    if (!on) activeDrag = null;
+  }
+
+  function toggleMove() {
+    setMoveMode(!moveMode);
+  }
+
+  function setTextMode(on) {
+    textMode = on;
+    if (on && moveMode) setMoveMode(false);
+    document.body.classList.toggle('text-mode', textMode);
+    textBtn.classList.toggle('active', textMode);
+  }
+
+  function toggleText() {
+    setTextMode(!textMode);
+  }
+
+  function createTextBox(x, y) {
+    const box = document.createElement('textarea');
+    box.className = 'text-box';
+    box.rows = 1;
+    box.style.left = `${x}px`;
+    box.style.top = `${y - 14}px`;
+    box.style.color = currentColor;
+
+    function fitSize() {
+      box.style.height = 'auto';
+      box.style.height = `${box.scrollHeight}px`;
+      const longest = Math.max(4, ...box.value.split('\n').map((line) => line.length));
+      box.style.width = `${longest + 1}ch`;
+    }
+
+    box.addEventListener('input', fitSize);
+    box.addEventListener('blur', () => {
+      if (box.value.trim() === '') box.remove();
+    });
+
+    box.addEventListener('pointerdown', (e) => {
+      if (!moveMode || e.button === 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      activeDrag = {
+        box,
+        type: 'drag',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startLeft: parseFloat(box.style.left) || 0,
+        startTop: parseFloat(box.style.top) || 0
+      };
+    });
+
+    imageLayer.appendChild(box);
+    fitSize();
+    box.focus();
+  }
+
+  function stopDrawing(e) {
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
+    drawing = false;
+    activePointerId = null;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (moveMode || e.button === 2) return;
+    if (textMode) {
+      e.preventDefault();
+      createTextBox(e.clientX, e.clientY);
+      return;
+    }
+    drawing = true;
+    activePointerId = e.pointerId;
+    canvas.setPointerCapture(e.pointerId);
+    lastX = e.clientX;
+    lastY = e.clientY;
+    applyBrush();
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drawing || e.pointerId !== activePointerId) return;
+
+    if (e.buttons === 0) {
+      stopDrawing(e);
+      return;
+    }
+
+    const midX = (lastX + e.clientX) / 2;
+    const midY = (lastY + e.clientY) / 2;
+    ctx.beginPath();
+    ctx.moveTo(lastX, lastY);
+    ctx.quadraticCurveTo(lastX, lastY, midX, midY);
+    ctx.stroke();
+    lastX = midX;
+    lastY = midY;
+  });
+
+  canvas.addEventListener('pointerup', stopDrawing);
+  canvas.addEventListener('pointercancel', stopDrawing);
+  canvas.addEventListener('lostpointercapture', stopDrawing);
+  window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  window.addEventListener('pointermove', (e) => {
+    if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+    if (e.buttons === 0) {
+      activeDrag = null;
+      return;
+    }
+    const { box, type, startX, startY, startLeft, startTop, startW, aspect } = activeDrag;
+    if (type === 'drag') {
+      box.style.left = `${startLeft + (e.clientX - startX)}px`;
+      box.style.top = `${startTop + (e.clientY - startY)}px`;
+    } else {
+      const newW = Math.max(60, startW + (e.clientX - startX));
+      box.style.width = `${newW}px`;
+      box.style.height = `${newW / aspect}px`;
+    }
+  });
+
+  function stopDrag(e) {
+    if (activeDrag && e.pointerId === activeDrag.pointerId) {
+      activeDrag = null;
+    }
+  }
+  window.addEventListener('pointerup', stopDrag);
+  window.addEventListener('pointercancel', stopDrag);
+
+  function addMovableImage(url) {
+    const box = document.createElement('div');
+    box.className = 'pasted-box';
+
+    const img = document.createElement('img');
+    img.draggable = false;
+
+    const handle = document.createElement('div');
+    handle.className = 'resize-handle';
+
+    box.appendChild(img);
+    box.appendChild(handle);
+
+    img.onload = () => {
+      const maxW = window.innerWidth * 0.6;
+      const maxH = window.innerHeight * 0.6;
+      const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+      const w = img.naturalWidth * scale;
+      const h = img.naturalHeight * scale;
+      const aspect = img.naturalWidth / img.naturalHeight;
+
+      box.style.width = `${w}px`;
+      box.style.height = `${h}px`;
+      box.style.left = `${(window.innerWidth - w) / 2}px`;
+      box.style.top = `${(window.innerHeight - h) / 2}px`;
+      imageLayer.appendChild(box);
+      setMoveMode(true);
+
+      box.addEventListener('pointerdown', (e) => {
+        if (!moveMode || e.button === 2) return;
+        e.preventDefault();
+        e.stopPropagation();
+        activeDrag = {
+          box,
+          type: e.target === handle ? 'resize' : 'drag',
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startLeft: parseFloat(box.style.left) || 0,
+          startTop: parseFloat(box.style.top) || 0,
+          startW: parseFloat(box.style.width) || w,
+          aspect
+        };
+      });
+    };
+
+    img.src = url;
+  }
+
+  window.addEventListener('paste', (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+
+    for (const item of items) {
+      if (!item.type.startsWith('image/')) continue;
+      const blob = item.getAsFile();
+      if (!blob) return;
+addMovableImage(URL.createObjectURL(blob));
+break;
+}
+});
+function setColor(color) {
+setMoveMode(false);
+isEraser = false;
+currentColor = color;
+applyBrush();
+}
+function setEraser() {
+setMoveMode(false);
+setTextMode(false);
+isEraser = true;
+applyBrush();
+}
+function clearBoard() {
+ctx.clearRect(0, 0, canvas.width, canvas.height);
+imageLayer.querySelectorAll('img').forEach((img) => {
+if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+});
+imageLayer.innerHTML = '';
+}
+</script>
+</body>
+</html>
