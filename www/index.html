@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Minimal Whiteboard</title>
   <style>
     body {
@@ -55,10 +56,10 @@
     .resize-handle {
       display: none;
       position: absolute;
-      right: -8px;
-      bottom: -8px;
-      width: 16px;
-      height: 16px;
+      right: -10px;
+      bottom: -10px;
+      width: 22px;
+      height: 22px;
       background: #4da6ff;
       border: 2px solid #121212;
       border-radius: 50%;
@@ -94,14 +95,18 @@
     }
     .toolbar {
       position: fixed;
-      top: 15px;
+      top: 14px;
       left: 50%;
       transform: translateX(-50%);
+      max-width: 94vw;
+      box-sizing: border-box;
       background: #1e1e1e;
-      padding: 8px 16px;
-      border-radius: 30px;
+      padding: 8px 12px;
+      border-radius: 26px;
       display: flex;
-      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
       align-items: center;
       border: 1px solid #333;
       z-index: 10;
@@ -140,10 +145,12 @@
   <button class="color-btn" style="background: #ffd11a;" onclick="setColor('#ffd11a')"></button>
   <button onclick="setEraser()">Eraser</button>
   <button id="text-btn" onclick="toggleText()">Text</button>
+  <button onclick="document.getElementById('img-picker').click()">Img</button>
   <button id="move-btn" onclick="toggleMove()">Move</button>
   <button onclick="clearBoard()">Clear</button>
 </div>
 
+<input id="img-picker" type="file" accept="image/*" hidden>
 <div id="image-layer"></div>
 <canvas id="board"></canvas>
 
@@ -153,6 +160,7 @@
   const imageLayer = document.getElementById('image-layer');
   const moveBtn = document.getElementById('move-btn');
   const textBtn = document.getElementById('text-btn');
+  const imgPicker = document.getElementById('img-picker');
 
   let drawing = false;
   let activePointerId = null;
@@ -213,15 +221,15 @@
     const box = document.createElement('textarea');
     box.className = 'text-box';
     box.rows = 1;
-    box.style.left = `${x}px`;
-    box.style.top = `${y - 14}px`;
+    box.style.left = x + 'px';
+    box.style.top = (y - 14) + 'px';
     box.style.color = currentColor;
 
     function fitSize() {
       box.style.height = 'auto';
-      box.style.height = `${box.scrollHeight}px`;
+      box.style.height = box.scrollHeight + 'px';
       const longest = Math.max(4, ...box.value.split('\n').map((line) => line.length));
-      box.style.width = `${longest + 1}ch`;
+      box.style.width = (longest + 1) + 'ch';
     }
 
     box.addEventListener('input', fitSize);
@@ -301,12 +309,12 @@
     }
     const { box, type, startX, startY, startLeft, startTop, startW, aspect } = activeDrag;
     if (type === 'drag') {
-      box.style.left = `${startLeft + (e.clientX - startX)}px`;
-      box.style.top = `${startTop + (e.clientY - startY)}px`;
+      box.style.left = (startLeft + (e.clientX - startX)) + 'px';
+      box.style.top = (startTop + (e.clientY - startY)) + 'px';
     } else {
       const newW = Math.max(60, startW + (e.clientX - startX));
-      box.style.width = `${newW}px`;
-      box.style.height = `${newW / aspect}px`;
+      box.style.width = newW + 'px';
+      box.style.height = (newW / aspect) + 'px';
     }
   });
 
@@ -332,17 +340,17 @@
     box.appendChild(handle);
 
     img.onload = () => {
-      const maxW = window.innerWidth * 0.6;
+      const maxW = window.innerWidth * 0.75;
       const maxH = window.innerHeight * 0.6;
       const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
       const w = img.naturalWidth * scale;
       const h = img.naturalHeight * scale;
       const aspect = img.naturalWidth / img.naturalHeight;
 
-      box.style.width = `${w}px`;
-      box.style.height = `${h}px`;
-      box.style.left = `${(window.innerWidth - w) / 2}px`;
-      box.style.top = `${(window.innerHeight - h) / 2}px`;
+      box.style.width = w + 'px';
+      box.style.height = h + 'px';
+      box.style.left = ((window.innerWidth - w) / 2) + 'px';
+      box.style.top = ((window.innerHeight - h) / 2) + 'px';
       imageLayer.appendChild(box);
       setMoveMode(true);
 
@@ -357,24 +365,26 @@
           startX: e.clientX,
           startY: e.clientY,
           startLeft: parseFloat(box.style.left) || 0,
-          startTop: parseFloat(box.style.top) || 0,
-          startW: parseFloat(box.style.width) || w,
-          aspect
-        };
-      });
-    };
-
-    img.src = url;
-  }
-
-  window.addEventListener('paste', (e) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-
-    for (const item of items) {
-      if (!item.type.startsWith('image/')) continue;
-      const blob = item.getAsFile();
-      if (!blob) return;
+startTop: parseFloat(box.style.top) || 0,
+startW: parseFloat(box.style.width) || w,
+aspect
+};
+});
+};
+img.src = url;
+}
+imgPicker.addEventListener('change', () => {
+const file = imgPicker.files ? imgPicker.files.item(0) : null;
+if (file) addMovableImage(URL.createObjectURL(file));
+imgPicker.value = '';
+});
+window.addEventListener('paste', (e) => {
+const items = e.clipboardData ? e.clipboardData.items : null;
+if (!items) return;
+for (const item of items) {
+if (!item.type.startsWith('image/')) continue;
+const blob = item.getAsFile();
+if (!blob) return;
 addMovableImage(URL.createObjectURL(blob));
 break;
 }
